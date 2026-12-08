@@ -2,8 +2,15 @@ name: Rust CI (Hardened)
 
 on:
   push:
-    branches: [feat/hardening, main]
+    branches: [main, feat/hardening]
   pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   verify:
@@ -13,8 +20,54 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
-      - run: |
-          cargo fmt --check
-          cargo clippy --all-targets -- -D warnings
-          cargo test
-          cargo build --release
+      - uses: Swatinem/rust-cache@v2
+      - name: Format check
+        run: cargo fmt --check
+      - name: Clippy lint
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Unit tests
+        run: cargo test
+      - name: Release build
+        run: cargo build --release
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify README i18n and relative links
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, sys
+
+          root = pathlib.Path(".")
+          en = root / "README.md"
+          zh = root / "README.zh-CN.md"
+          for p in (en, zh):
+              if not p.is_file():
+                  sys.exit(f"Missing required doc: {p}")
+
+          en_text = en.read_text(encoding="utf-8")
+          zh_text = zh.read_text(encoding="utf-8")
+          if "[简体中文](README.zh-CN.md)" not in en_text.splitlines()[0]:
+              sys.exit("README.md missing top zh-CN language switcher")
+          if "[English](README.md)" not in zh_text.splitlines()[0]:
+              sys.exit("README.zh-CN.md missing top English language switcher")
+
+          link_re = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)")
+          errors = []
+          for md in (en, zh):
+              text = md.read_text(encoding="utf-8")
+              for target in link_re.findall(text):
+                  if target.startswith(("http://", "https://", "mailto:", "#")):
+                      continue
+                  rel = target.split("#", 1)[0]
+                  if not rel:
+                      continue
+                  resolved = (md.parent / rel).resolve()
+                  if not resolved.exists():
+                      errors.append(f"{md}: broken relative link -> {target}")
+
+          if errors:
+              sys.exit("\n".join(errors))
+          print("Docs & relative link checks passed.")
+          PY
