@@ -14,20 +14,18 @@ pub fn trit_full_add(a: i8, b: i8, cin: i8) -> (i8, i8) {
     }
 }
 
-pub fn int_to_9trit(mut val: i32) -> Word9 {
+pub fn int_to_9trit(val: i32) -> Word9 {
     let neg = val < 0;
-    if neg {
-        val = -val;
-    }
+    let mut mag = val.unsigned_abs();
     let mut out = [0i8; 9];
     for slot in &mut out {
-        let mut r = val % 3;
-        val /= 3;
+        let mut r = (mag % 3) as i8;
+        mag /= 3;
         if r == 2 {
             r = -1;
-            val += 1;
+            mag += 1;
         }
-        *slot = if neg { -r as i8 } else { r as i8 };
+        *slot = if neg { -r } else { r };
     }
     out
 }
@@ -203,5 +201,28 @@ mod tests {
             assert_eq!(w[exp as usize], 1);
             assert_eq!(trits_to_int(&w), val);
         }
+    }
+
+    #[test]
+    fn int_to_9trit_handles_i32_min_without_overflow() {
+        let w = int_to_9trit(i32::MIN);
+        assert!(w.iter().all(|&t| (-1..=1).contains(&t)));
+        // Result must be congruent to i32::MIN modulo 3^9 (19683).
+        let modulus = 19_683i64;
+        assert_eq!(
+            (trits_to_int(&w) as i64 - i32::MIN as i64).rem_euclid(modulus),
+            0
+        );
+    }
+
+    #[test]
+    fn add_9trit_wraps_modulo_3_pow_9() {
+        let max_w = int_to_9trit(9841);
+        let one = int_to_9trit(1);
+        assert_eq!(trits_to_int(&add_9trit(&max_w, &one)), -9841);
+
+        let min_w = int_to_9trit(-9841);
+        let neg_one = int_to_9trit(-1);
+        assert_eq!(trits_to_int(&add_9trit(&min_w, &neg_one)), 9841);
     }
 }
